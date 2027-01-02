@@ -1,0 +1,71 @@
+name: Monthly automation health report
+on:
+  schedule:
+    - cron: '31 17 * * 2'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/health.yml']
+permissions:
+  actions: read
+  contents: write
+concurrency: gta-health
+jobs:
+  report:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+      - name: Check both daily jobs and save one report per month
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, subprocess
+          from pathlib import Path
+          from datetime import datetime, timezone, timedelta
+
+          now = datetime.now(timezone.utc)
+          report = Path('.github/automation-health.md')
+          heading = now.strftime('# GTA VI automation health | %Y-%m')
+          lines = [heading, '', 'Checked on ' + now.strftime('%Y-%m-%d at %H:%M UTC') + '.', '']
+          issues = []
+          def api(path):
+              return json.loads(subprocess.check_output(['gh', 'api', 'repos/' + os.environ['GITHUB_REPOSITORY'] + '/actions/workflows/' + path]))
+          for file in ('news.yml', 'editor.yml'):
+              job = api(file)
+              runs = api(file + '/runs?branch=main&status=success&per_page=1')['workflow_runs']
+              latest = 'No successful run found'
+              if runs:
+                  run = runs[0]
+                  latest = f"[Last success on {run['updated_at']}]({run['html_url']})"
+              lines.append(f"- {job['name']} ({job['state']}) · {latest}")
+              if job['state'] != 'active' or not runs or now - datetime.fromisoformat(run['updated_at']) > timedelta(days=3):
+                  issues.append(file)
+          for name in ('news', 'editorial'):
+              items = json.loads(Path('data', name + '.json').read_text())
+              assert isinstance(items, list)
+              lines.append(f"- {name.capitalize()} records stored · {len(items)}")
+          summary = '\n'.join(lines) + '\n'
+          Path(os.environ['GITHUB_STEP_SUMMARY']).write_text(summary)
+          if not report.exists() or not report.read_text().startswith(heading):
+              report.write_text(summary)
+          Path(os.environ['GITHUB_OUTPUT']).write_text('issues=' + ','.join(issues) + '\n')
+          PY
+          git add .github/automation-health.md
+          if ! git diff --cached --quiet; then
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git commit -m "Record monthly GTA VI workflow health"
+            git push origin HEAD:main
+          fi
+        id: check
+      - name: Flag inactive or overdue jobs
+        if: steps.check.outputs.issues != ''
+        run: |
+          echo "::error::Check daily workflows ${{ steps.check.outputs.issues }}"
+          exit 1
