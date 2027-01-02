@@ -1,17 +1,64 @@
 name: GTA VI editorial review
 on:
+  schedule:
+    - cron: '47 14 * * *'
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['.github/workflows/editor.yml', 'scripts/editor.py', 'scripts/model.sh']
+    paths: ['.github/workflows/editor.yml', 'scripts/editor.py', 'scripts/model.sh', 'scripts/publish.py']
 permissions:
   contents: read
+concurrency: gta-editor
 jobs:
   review:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - run: python3 scripts/editor.py --test
+          ref: main
+      - run: python3 scripts/news.py
+      - name: Research, summarize and verify
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            python3 scripts/editor.py --test
+          else
+            python3 scripts/editor.py
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reviewed-news
+          path: data/editorial.json
+          retention-days: 1
+  publish:
+    needs: review
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+      - uses: actions/download-artifact@v4
+        with:
+          name: reviewed-news
+          path: proposed
+      - name: Validate and publish
+        run: |
+          python3 scripts/publish.py proposed/editorial.json
+          node --check app.js
+          git add data/editorial.json README.md
+          git diff --cached --check
+          if git diff --cached --quiet; then echo 'No new verified coverage'; exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Publish sourced GTA VI editorial updates'
+          git push origin HEAD:main
+          for i in {1..12}; do
+            if curl -fsSL "https://raw.githubusercontent.com/Hence4thTranscends/GTA6/main/data/editorial.json?revision=$GITHUB_RUN_ID-$i" | cmp - data/editorial.json && curl -fsSL "https://hence4thtranscends.github.io/GTA6/app.js?v=$i-$GITHUB_RUN_ID" | grep 'function editorialUpdates'; then exit 0; fi
+            sleep 10
+          done
+          exit 1
