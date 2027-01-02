@@ -2,7 +2,7 @@
 
 A fan-made, source-conscious GTA VI knowledge hub built around confirmed Rockstar Games information.
 
-**Content reviewed through November 26, 2026.** The latest pass adds Sony’s official PlayStation launch records and cloud-streaming listing, the Panini GTA VI Sports Trading Card Collection, and developer explanations of Criminal Profile, mission replay, and features removed during development. Earlier launch-patch, Deluxe Album, and Vintage Vice City Pack updates remain included. Rockstar-confirmed statements remain separated from independent reporting, while PC and GTA VI Online timing remain clearly labeled as unconfirmed.
+**Content reviewed through January 2, 2027.** The news timeline covers Michael Jai White’s performance as KG and the latest checks on console patches, PC and multiplayer. Reported release windows and third-party sales estimates are labeled separately from official announcements.
 
 ## Status labels
 - **Confirmed** — explicitly stated or named by Rockstar Games.
