@@ -1,0 +1,30 @@
+name: GTA VI automatic recovery
+on:
+  schedule:
+    - cron: '23 4,10,16,22 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/recover.yml', 'scripts/recover.py']
+  workflow_run:
+    workflows: ['GTA VI daily news', 'GTA VI editorial review', 'Monthly automation health report', 'pages build and deployment']
+    types: [completed]
+    branches: [main]
+permissions:
+  actions: write
+  contents: read
+concurrency: gta-recovery
+jobs:
+  recover:
+    if: github.ref == 'refs/heads/main' && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'timed_out')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Retry missed or failed workflows and flag unresolved problems
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/recover.py
