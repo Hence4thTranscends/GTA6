@@ -6,6 +6,57 @@
   const qs = (selector, root = document) => root.querySelector(selector);
   const qsa = (selector, root = document) => [...root.querySelectorAll(selector)];
 
+  // Action commits do not trigger branch-based Pages builds. Read the live
+  // data from main, falling back to the latest deployed snapshot if offline.
+  async function showCoverage() {
+    const timeline = qs('#news .timeline');
+    if (!timeline) return;
+    let rows;
+    for (const endpoint of [
+      'https://raw.githubusercontent.com/Hence4thTranscends/GTA6/main/data/news.json',
+      'data/news.json'
+    ]) {
+      try {
+        const response = await fetch(endpoint, {cache: 'no-cache'});
+        if (!response.ok) continue;
+        rows = await response.json();
+        if (Array.isArray(rows)) break;
+      } catch { /* Try the bundled snapshot. */ }
+    }
+    if (!Array.isArray(rows)) return;
+    const panel = document.createElement('div');
+    panel.className = 'timeline';
+    const add = (parent, tag, text, css = '') => {
+      const node = document.createElement(tag);
+      node.textContent = text;
+      node.className = css;
+      parent.append(node);
+      return node;
+    };
+    add(panel, 'p', 'DAILY HEADLINES', 'kicker');
+    add(panel, 'p', 'Automatically collected links. Independent reports may contain unconfirmed details or spoilers.');
+    for (const row of rows.slice(0, 6)) {
+      if (!/^https:\/\//.test(row.url)) continue;
+      const article = add(panel, 'article', '');
+      const time = add(article, 'time', row.date);
+      time.dateTime = row.date;
+      const body = add(article, 'div', '');
+      const official = row.source === 'Take-Two';
+      add(body, 'span', official ? 'Publisher release' : 'Press coverage',
+          official ? 'status confirmed' : 'status partial');
+      add(body, 'h3', row.title);
+      const link = add(body, 'a', 'Read at ' + row.source + ' ↗');
+      link.href = row.url;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+    }
+    if (panel.querySelector('article')) {
+      add(panel, 'p', 'REVIEWED TIMELINE', 'kicker');
+      timeline.before(panel);
+    }
+  }
+  showCoverage();
+
   // Homepage hero artwork — Rockstar's official GTA VI landscape cover art.
   const heroBg = qs('.hero-bg');
   const heroOverlay = qs('.hero-overlay');
