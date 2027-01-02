@@ -1,0 +1,19 @@
+name: GTA VI editorial review
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/editor.yml', 'scripts/editor.py', 'scripts/model.sh']
+permissions:
+  contents: read
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: bash scripts/model.sh
+      - run: |
+          curl -fsS http://127.0.0.1:8089/v1/chat/completions -H 'Content-Type: application/json' -d '{"messages":[{"role":"user","content":"Return the word ready. /no_think"}],"max_tokens":32}' | python3 -c 'import sys,json; assert "ready" in json.load(sys.stdin)["choices"][0]["message"]["content"].lower()'
