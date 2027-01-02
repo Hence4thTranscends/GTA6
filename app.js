@@ -56,6 +56,79 @@
     }
   }
   showCoverage();
+  async function editorialUpdates() {
+    const timeline = qs('#news .timeline');
+    if (!timeline) return;
+    let records;
+    for (const url of ['https://raw.githubusercontent.com/Hence4thTranscends/GTA6/main/data/editorial.json', 'data/editorial.json']) {
+      try {
+        const response = await fetch(url, {cache: 'no-cache'});
+        if (response.ok) {
+          records = await response.json();
+          if (Array.isArray(records)) break;
+        }
+      } catch { /* Use the deployed snapshot if GitHub is unavailable. */ }
+    }
+    if (!Array.isArray(records) || !records.length) return;
+    const add = (parent, tag, text, css = '') => {
+      const node = document.createElement(tag);
+      node.textContent = text;
+      node.className = css;
+      parent.append(node);
+      return node;
+    };
+    const panels = new Map();
+    const updated = new Set();
+    const feed = document.createElement('div');
+    feed.className = 'timeline';
+    for (const row of records.slice().sort((a,b) => b.date.localeCompare(a.date))) {
+      if (!/^(story|characters|world|vehicles|music|media|gallery|gameplay|online|editions|facts)$/.test(row.section)) continue;
+      const primary = row.sources.length === 1;
+      const article = document.createElement('article');
+      add(article, 'time', row.date).dateTime = row.date;
+      const body = add(article, 'div', '');
+      add(body, 'span', primary ? 'Official source · AI summary' : 'Press reports · AI summary',
+          primary ? 'status confirmed' : 'status partial');
+      add(body, 'h3', row.title);
+      add(body, 'p', row.summary);
+      for (const source of row.sources) {
+        if (!source.url.startsWith('https://')) continue;
+        const a = add(body, 'a', source.source + ' ↗  ');
+        a.href = source.url;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+      }
+      feed.append(article);
+      const anchor = qs('#' + row.section + ' .section-heading') || qs('#' + row.section + ' h2');
+      if (anchor) {
+        if (!panels.has(row.section)) {
+          const panel = document.createElement('div');
+          panel.className = 'timeline';
+          anchor.after(panel);
+          panels.set(row.section, panel);
+        }
+        const panel = panels.get(row.section);
+        if (panel.childElementCount < 3) panel.append(article.cloneNode(true));
+      }
+      if (primary && row.topic && !updated.has(row.topic)) {
+        const tr = qsa('#facts tbody tr').find(t => t.cells[0].textContent.trim() === row.topic);
+        if (tr) {
+          updated.add(row.topic);
+          tr.cells[1].replaceChildren(body.firstChild.cloneNode(true));
+          tr.cells[2].textContent = row.summary + ' ';
+          tr.cells[2].append(body.lastChild.cloneNode(true));
+        }
+      }
+    }
+    timeline.prepend(...feed.children);
+    const badge = qs('#home .status.updated');
+    const latest = records.map(r => r.date).sort().pop();
+    if (badge && Date.parse(latest + 'T12:00:00') > Date.parse(badge.textContent.replace('Updated ', ''))) {
+      badge.textContent = 'Updated ' + new Date(latest + 'T12:00:00').toLocaleDateString('en-US', {month:'short',day:'numeric',year:'numeric'});
+    }
+  }
+  editorialUpdates();
+
 
   // Homepage hero artwork — Rockstar's official GTA VI landscape cover art.
   const heroBg = qs('.hero-bg');
