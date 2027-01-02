@@ -66,10 +66,16 @@ def allowed(row):
              or (u.netloc=='news.google.com' and u.path.startswith('/rss/articles/'))))
 
 
+official_links = {}
+
 def evidence(r):
     if urlsplit(r['url']).netloc=='news.google.com':
         return r['title']
     html = get(r['url'])
+    if r['source'] not in official:
+        for link in re.findall(r'https://(?:support\.rockstargames\.com/articles/|www\.rockstargames\.com/newswire/article/)[a-zA-Z0-9_/-]+',html):
+            if link not in page and link not in official_links:
+                official_links[link]=r['date']
     meta = re.findall(r'<meta [^>]*(?:name="description"|property="og:description")[^>]*content="([^"]+)"',html,re.I)
     parts = [plain(p) for p in re.findall(r'<p\b[^>]*>(.*?)</p>',html,re.S|re.I)]
     return ' '.join(dict.fromkeys([r['title']]+[plain(x) for x in meta]+[x for x in parts if len(x)>65]))[:3200]
@@ -89,13 +95,25 @@ def validtext(s):
     return isinstance(s,str) and 15<=len(s)<=420 and not re.search(r'[<>\x00-\x1f]|https?:|www\.',s,re.I)
 
 
+def correction(entry):
+    if len(entry['sources'])!=1:
+        return
+    facts=re.findall(r'<tr><td>([^<]+)</td>(.*?)</tr>',page)
+    evidence=entry['summary']
+    match=ask('Choose a single fact that this official summary directly supersedes. Return {"topic":"exact topic"} or {"topic":""} if none. Only replace an outdated claim, never a related topic. Summary: '+evidence+' Facts: '+str([(t,plain(v)) for t,v in facts])[:6000])
+    for topic,old in facts:
+        if topic==match.get('topic') and ask('Does the update explicitly correct or replace the old fact on the same topic? Return {"yes":true} or {"yes":false}. Old: '+topic+' '+plain(old)+' Update: '+evidence).get('yes') is True:
+            entry['topic']=topic
+            break
+
+
 def review(rows, history):
-    context = [dict(title=r['title'],summary=r['summary']) for r in history[:12]]
+    context = [dict(title=r['title'],summary=r['summary']) for r in history[:6]]
     recent = plain(page.split('id="news"')[1])[:2400]
     if rows[0].get('fixture'):
         recent = ''
     result = ask('''Return {"publish":true,"section":"...","summary":"...","ids":[0,1]} for ONE substantive fresh development. Otherwise {"publish":false}. Choose section from '''+str(SECTIONS)+'''. Use one or two original short English sentences grounded in the supplied evidence. No speculation, recycled coverage, promotions, guides, leaks, rumors, spoilers, GTA V or unsupported dates. Attribute reports. Select only IDs that independently support the SAME claim. Require an official source with detail or two different publishers including at least one full excerpt. Never combine unrelated stories. Skip facts already in history. If correcting prior information explicitly state what changed.
-History: '''+str(context)+recent+'\nEvidence: '+json.dumps([dict(id=i,source=r['source'],text=r['text'][:1550]) for i,r in enumerate(rows)]))
+History: '''+str(context)+recent+'\nEvidence: '+json.dumps([dict(id=i,source=r['source'],text=r['text'][:1150]) for i,r in enumerate(rows)]))
     if result.get('publish') is not True:
         return
     selected=[rows[i] for i in dict.fromkeys(result['ids']) if type(i)==int and 0<=i<len(rows)]
@@ -137,12 +155,29 @@ def main():
             print('::warning::Discovery source unavailable',type(exc).__name__)
     candidates.sort(key=lambda r:(r['source'] in official,r['date']),reverse=True)
     rows=[]
-    for r in candidates[:20]:
+    for r in candidates[:24]:
         try:
             r['text']=evidence(r)
             rows.append(r)
         except Exception:
             print('::warning::Could not verify article from',r['source'])
+    for link,date in list(official_links.items())[:5]:
+        if link in seen:
+            continue
+        try:
+            doc=get(link)
+            title=plain(re.search('<title>(.*?)</title>',doc,re.S)[1])
+            if not validtext(title) or not re.search(r'(gta|grand theft auto) *(vi|6)\b',title,re.I):
+                continue
+            published=re.search(r'(?:datePublished|article:published_time)[^0-9]{1,25}(20[0-9]{2}-[0-9]{2}-[0-9]{2})',doc)
+            if not published or not start.isoformat()<=published[1]<=today.isoformat():
+                continue
+            r=dict(source='Rockstar Support' if 'support.' in link else 'Rockstar',url=link,title=title,date=published[1])
+            r['text']=evidence(r)
+            rows.insert(0,r)
+        except Exception:
+            print('::warning::Unable to verify linked Rockstar article')
+    rows.sort(key=lambda r:len(r['text'])>len(r['title'])+30,reverse=True)
     print('Candidate stories',len(rows),flush=True)
     if any(len(r['text'])>len(r['title'])+30 for r in rows) or '--test' in sys.argv:
         subprocess.run(['bash','scripts/model.sh'],check=True)
@@ -152,14 +187,15 @@ def main():
             fixture['text']=evidence(fixture)
             fixture['fixture']=True
             sample=review([fixture],[])
-            assert sample and 'Xbox' in sample['summary'] and ('PlayStation' in sample['summary'] or 'PS5' in sample['summary']), sample
+            assert sample and 'xbox' in sample['summary'].lower() and ('PlayStation' in sample['summary'] or 'PS5' in sample['summary']), sample
             print('Model review test passed',sample,flush=True)
         for _ in range(4):
             if not any(len(r['text'])>len(r['title'])+30 for r in rows):
                 break
-            entry=review(rows[:10],history)
+            entry=review(rows[:8],history)
             if not entry:
                 break
+            correction(entry)
             history.insert(0,entry)
             rows=[r for r in rows if r['url'] not in {s['url'] for s in entry['sources']}]
     if '--test' in sys.argv:
