@@ -1,0 +1,27 @@
+name: GTA VI daily news
+on:
+  schedule:
+    - cron: '17 14 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/news.yml', 'scripts/news.py']
+permissions:
+  contents: write
+concurrency: gta-news
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check sources and publish new coverage
+        run: |
+          if [ ! -f scripts/news.py ]; then echo "Waiting for news script"; exit 0; fi
+          python3 scripts/news.py
+          git add data/news.json
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Refresh GTA VI news links'
+          git push origin HEAD:main
